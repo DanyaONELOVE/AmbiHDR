@@ -1,50 +1,53 @@
 #include <Adafruit_NeoPixel.h>
 
-// --- Настройки ленты ---
-#define PIN_DATA    2       // Пин данных
-#define NUM_LEDS    188     // Количество светодиодов
-#define BRIGHTNESS  255     // Максимальная яркость (0-255)
+// --- LED Strip Configuration (adjust to match your setup) ---
+#define PIN_DATA    2       // Data pin (for ESP32 typically GPIO 2, 4, 5, 16, 17, 18; For Arduino typically D6)
+#define NUM_LEDS    188     // Total number of LEDs
+#define BRIGHTNESS  255     // Maximum brightness (0-255)
 
+// --- Serial Configuration (must match AmbiHDR settings) ---
+const unsigned long SERIAL_SPEED = 500000;
+const uint16_t SERIAL_TIMEOUT_SEC = 30; // Turn off LEDs after 30s without signal
+
+// Initialized as RGBW by default so the maximum buffer is allocated once at startup
 Adafruit_NeoPixel strip(NUM_LEDS, PIN_DATA, NEO_RGBW + NEO_KHZ800);
 
-// --- Настройки Serial (Adalight / Adalight-RGBW) ---
-const unsigned long SerialSpeed = 500000;
-const uint16_t SerialTimeout = 30; // Выключение ленты через 30 сек без сигнала
+bool currentIsRGBW = true;
+unsigned long lastByteTime = 0;
 
-unsigned long lastByteTime;
-
-// Безопасное чтение 1 байта с защитой от зависания (таймаут 50 мс)
-int readByteSafe() {
-  unsigned long start = millis();
-  while (!Serial.available()) {
-    if (millis() - start > 50) return -1;
-  }
-  lastByteTime = millis();
-  return Serial.read();
+void applyStripMode(bool useRGBW) {
+  if (useRGBW == currentIsRGBW) return;
+  currentIsRGBW = useRGBW;
+  strip.updateType((useRGBW ? NEO_RGBW : NEO_RGB) + NEO_KHZ800);
+  strip.clear();
+  strip.show();
 }
 
 void setup() {
   strip.begin();
   strip.setBrightness(BRIGHTNESS);
+  strip.clear();
   strip.show();
 
-  Serial.begin(SerialSpeed);
+  Serial.begin(SERIAL_SPEED);
+  Serial.setTimeout(50); // Timeout for Serial.readBytes()
   Serial.print("Ada\n");
   lastByteTime = millis();
 }
 
 void loop() {
-  // 1. Поиск заголовка "Ada" (3 байта/LED) или "AdW" (4 байта/LED RGBW)
+  // 1. Wait for "Ada" (3 bytes/LED RGB) or "AdW" (4 bytes/LED RGBW) header
   uint8_t matched = 0;
-  bool is4ByteRGBW = false;
+  bool packetIsRGBW = false;
 
   while (matched < 3) {
     while (!Serial.available()) {
-      if (SerialTimeout > 0 && (millis() - lastByteTime) > (SerialTimeout * 1000UL)) {
+      if (SERIAL_TIMEOUT_SEC > 0 && (millis() - lastByteTime) > (SERIAL_TIMEOUT_SEC * 1000UL)) {
         strip.clear();
         strip.show();
         lastByteTime = millis();
       }
+      yield(); // Prevent ESP32 Task Watchdog reset while idling
     }
     lastByteTime = millis();
     uint8_t b = (uint8_t)Serial.read();
@@ -56,10 +59,10 @@ void loop() {
       else matched = (b == 'A') ? 1 : 0;
     } else if (matched == 2) {
       if (b == 'a') {
-        is4ByteRGBW = false;
+        packetIsRGBW = false;
         matched = 3;
       } else if (b == 'W') {
-        is4ByteRGBW = true;
+        packetIsRGBW = true;
         matched = 3;
       } else {
         matched = (b == 'A') ? 1 : 0;
@@ -67,47 +70,49 @@ void loop() {
     }
   }
 
-  // 2. Чтение длины и контрольной суммы
-  int hi = readByteSafe();
-  int lo = readByteSafe();
-  int chk = readByteSafe();
-  if (hi < 0 || lo < 0 || chk < 0) return;
+  // 2. Read LED count (2 bytes) and checksum (1 byte)
+  uint8_t hdr[3];
+  if (Serial.readBytes(hdr, 3) != 3) return;
+  lastByteTime = millis();
+
+  uint8_t hi = hdr[0];
+  uint8_t lo = hdr[1];
+  uint8_t chk = hdr[2];
   if (chk != (hi ^ lo ^ 0x55)) return;
 
   uint16_t count = ((uint16_t)hi << 8) + lo + 1;
 
-  // 3. Чтение пикселей
-  if (is4ByteRGBW) {
-    // Прямой 4-байтовый поток [R, G, B, W] с линейным расчётом 6000K на ПК
-    for (uint16_t led = 0; led < count; led++) {
-      int r = readByteSafe();
-      int g = readByteSafe();
-      int b = readByteSafe();
-      int w = readByteSafe();
-      if (r < 0 || g < 0 || b < 0 || w < 0) return;
+  // Switch strip mode on the fly (RGB <-> RGBW) if toggled in AmbiHDR
+  applyStripMode(packetIsRGBW);
 
-      if (led < NUM_LEDS) {
-        strip.setPixelColor(led, (uint8_t)r, (uint8_t)g, (uint8_t)b, (uint8_t)w);
-      }
-    }
-  } else {
-    // Совместимый 3-байтовый поток [R, G, B] (Prismatik / стандартный Adalight)
-    for (uint16_t led = 0; led < count; led++) {
-      int r = readByteSafe();
-      int g = readByteSafe();
-      int b = readByteSafe();
-      if (r < 0 || g < 0 || b < 0) return;
+  // 3. Read pixel data directly into the strip's internal buffer
+  uint8_t bytesPerLed = packetIsRGBW ? 4 : 3;
+  uint16_t ledsToRead = min(count, (uint16_t)NUM_LEDS);
+  size_t bytesToRead = (size_t)ledsToRead * bytesPerLed;
 
-      if (led < NUM_LEDS) {
-        uint8_t w = min((uint8_t)r, min((uint8_t)g, (uint8_t)b));
-        strip.setPixelColor(led, r - w, g - w, b - w, w);
-      }
+  uint8_t* pixels = strip.getPixels();
+  if (Serial.readBytes(pixels, bytesToRead) != bytesToRead) return;
+  lastByteTime = millis();
+
+  // Drain any excess bytes if PC sent more LEDs than NUM_LEDS to keep framing aligned
+  if (count > NUM_LEDS) {
+    size_t extraBytes = (size_t)(count - NUM_LEDS) * bytesPerLed;
+    uint8_t dump[64];
+    while (extraBytes > 0) {
+      size_t chunk = min(extraBytes, sizeof(dump));
+      if (Serial.readBytes(dump, chunk) != chunk) return;
+      extraBytes -= chunk;
     }
+  }
+
+  // Turn off remaining LEDs if PC sent fewer LEDs than NUM_LEDS
+  for (uint16_t i = ledsToRead; i < NUM_LEDS; i++) {
+    strip.setPixelColor(i, 0);
   }
 
   strip.show();
 
-  // 4. Сброс остатка буфера
+  // 4. Flush stale frames from UART buffer (if PC sends faster than strip refresh rate)
   while (Serial.available() > 0) {
     Serial.read();
   }
