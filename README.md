@@ -28,14 +28,14 @@ A lightweight Windows ambient lighting utility for addressable LED strips (**WS2
 * **Close button (`×`)** — minimizes to the system tray while keeping ambient lighting active.
 * **Right-click tray icon** — quick profile switcher or exit (smoothly fades out LEDs before closing).
 
-## 🛠️ Running from Source
-```bash
-pip install -r requirements.txt
-python ambi.py
-
 ## 🔌 Microcontroller Firmware (Arduino / ESP32)
 The included sketch works out of the box with both 3-channel RGB and 4-channel RGBW strips:
 
 1. Install the Adafruit NeoPixel library via Arduino IDE Library Manager (Sketch -> Include Library -> Manage Libraries...).
 2. Open firmware.ino and set your NUM_LEDS and PIN_DATA (on 8-bit Arduino Nano/Uno, keep NUM_LEDS under ~300 due to 2 KB SRAM limits; ESP32 supports 1000+ LEDs).
 3. Flash the sketch to your board — it works out of the box with both **3-channel RGB** and **4-channel RGBW** strips.
+
+## 🛠️ Running from Source
+```bash
+pip install -r requirements.txt
+python ambi.py
