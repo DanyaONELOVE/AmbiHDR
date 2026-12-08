@@ -1,5 +1,0 @@
-numpy
-pyserial
-dxcam
-pystray
-Pillow
