@@ -1,4 +1,4 @@
-//! AmbiHDR — нативный захват экрана через DXGI Desktop Duplication + GPU downscale (1-pass PS / mipmap fallback).
+//! AmbiHDR — native screen capture via DXGI Desktop Duplication + GPU downscale (1-pass PS / mipmap fallback).
 
 use crate::capture::{CaptureBackend, CaptureError, CaptureFormat, FrameInfo};
 use std::time::Instant;
@@ -54,7 +54,7 @@ VSOut vs_main(uint id : SV_VertexID) {
 }
 
 float4 ps_main(VSOut i) : SV_TARGET {
-    // 4-tap rotated/box supersample для чистого даунскейла без алиасинга
+    // 4-tap rotated/box supersample for a clean downscale without aliasing
     float2 texel = 1.0 / float2(3840.0, 2160.0);
     uint w, h;
     src_tex.GetDimensions(w, h);
@@ -457,7 +457,7 @@ impl DxgiCapture {
 
         let _guard = FrameGuard { dupl: &dupl };
 
-        // Игнорируем обновления только курсора без перерисовки кадра
+        // Ignore cursor-only updates without a frame redraw
         if frame_info.LastPresentTime == 0 {
             return Ok(false);
         }
@@ -522,7 +522,7 @@ impl DxgiCapture {
                     context.PSSetShaderResources(0, Some(&[Some(src_srv)]));
                     context.Draw(3, 0);
 
-                    // Отвязываем SRV, чтобы не удерживать ссылку на DXGI-текстуру до ReleaseFrame
+                    // Unbind the SRV so we don't hold a reference to the DXGI texture until ReleaseFrame
                     context.PSSetShaderResources(0, Some(&[None]));
                     context.CopyResource(&pipe.staging_res, rt_res);
                 }

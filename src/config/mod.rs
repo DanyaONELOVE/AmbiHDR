@@ -1,6 +1,6 @@
-﻿//! AmbiHDR — модуль конфигурации.
+﻿//! AmbiHDR — configuration module.
 //!
-//! Содержит все типы и функции для загрузки, сохранения и миграции `config.json`.
+//! Contains all types and functions for loading, saving and migrating `config.json`.
 
 use serde::de::{Deserializer, MapAccess, Visitor};
 use serde::ser::SerializeMap;
@@ -11,9 +11,9 @@ use std::sync::OnceLock;
 
 const CONFIG_VERSION: u32 = 2;
 
-// ── Глобальные настройки ────────────────────────────────────────────────
+// ── Global settings ────────────────────────────────────────────────
 
-/// Все глобальные настройки приложения.
+/// All global application settings.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GlobalConfig {
@@ -86,9 +86,9 @@ impl Default for GlobalConfig {
     }
 }
 
-// ── Профили обработки цвета ─────────────────────────────────────────────
+// ── Color processing profiles ─────────────────────────────────────
 
-/// Один профиль обработки цвета / геометрии.
+/// A single color processing / geometry profile.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct ProfileConfig {
@@ -121,9 +121,9 @@ impl Default for ProfileConfig {
     }
 }
 
-// ── Полная конфигурация приложения ──────────────────────────────────────
+// ── Full application configuration ──────────────────────────────────────
 
-/// Полная конфигурация приложения.
+/// Full application configuration.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct AppConfig {
     pub global: GlobalConfig,
@@ -142,7 +142,7 @@ fn default_lang() -> String {
     "en".into()
 }
 
-// ── Вспомогательные структуры для быстрого JSON-парсинга с сохранением порядка ──
+// ── Helper structures for fast JSON parsing with order preservation ──
 
 fn deserialize_ordered_profiles<'de, D>(
     deserializer: D,
@@ -213,7 +213,7 @@ struct DiskConfigSave<'a> {
     active_profile: &'a str,
 }
 
-// ── Миграции старой конфигурации ────────────────────────────────────────
+// ── Migrations of the old configuration ────────────────────────────────
 
 fn migrate_global(old: &mut serde_json::Value) {
     if let Some(obj) = old.as_object_mut() {
@@ -245,7 +245,7 @@ fn validate_global(g: &mut GlobalConfig) {
     g.rgbw_4byte = g.rgbw_mode;
 }
 
-// ── Определение языка системы ───────────────────────────────────────────
+// ── System language detection ───────────────────────────────────────────
 
 fn detect_system_language() -> String {
     #[cfg(windows)]
@@ -274,7 +274,7 @@ fn detect_system_language() -> String {
         .unwrap_or_else(|| "en".into())
 }
 
-// ── Путь к файлу конфигурации ───────────────────────────────────────────
+// ── Config file path ─────────────────────────────────────────────────────
 
 pub fn config_file_path() -> PathBuf {
     static PATH: OnceLock<PathBuf> = OnceLock::new();
@@ -292,7 +292,7 @@ fn config_path_ref() -> &'static Path {
     PATH.get_or_init(|| config_file_path())
 }
 
-// ── Построение профилей по умолчанию ────────────────────────────────────
+// ── Building default profiles ────────────────────────────────────────────
 
 fn build_default_profiles(lang: &str) -> Vec<(String, ProfileConfig)> {
     let is_ru = matches!(lang, "ru" | "uk" | "be" | "kk")
@@ -381,7 +381,7 @@ fn build_default_profiles(lang: &str) -> Vec<(String, ProfileConfig)> {
 fn parse_config_str(raw: &str) -> Option<AppConfig> {
     let sys_lang = detect_system_language();
 
-    // Быстрый путь: прямой парсинг актуального формата v2 без промежуточного Value-дерева
+    // Fast path: direct parsing of the current v2 format without an intermediate Value tree
     if let Ok(mut disk) = serde_json::from_str::<DiskConfigV2>(raw) {
         validate_global(&mut disk.global);
 
@@ -415,7 +415,7 @@ fn parse_config_str(raw: &str) -> Option<AppConfig> {
         });
     }
 
-    // Фолбэк: миграция устаревшего плоского формата (v1)
+    // Fallback: migration of the legacy flat format (v1)
     let mut flat_obj = serde_json::from_str::<serde_json::Value>(raw).ok()?;
     if !flat_obj.is_object() {
         return None;
@@ -448,7 +448,7 @@ fn parse_config_str(raw: &str) -> Option<AppConfig> {
     })
 }
 
-// ── Загрузка конфигурации ───────────────────────────────────────────────
+// ── Loading configuration ────────────────────────────────────────────────
 
 pub fn try_load_config() -> Option<AppConfig> {
     let path = config_path_ref();
@@ -486,7 +486,7 @@ pub fn load_config() -> AppConfig {
     }
 }
 
-// ── Сохранение конфигурации ─────────────────────────────────────────────
+// ── Saving configuration ─────────────────────────────────────────────────
 
 pub fn save_config(cfg: &AppConfig) -> std::io::Result<()> {
     let path = config_path_ref();

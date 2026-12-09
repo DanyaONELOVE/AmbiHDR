@@ -1,6 +1,6 @@
-//! AmbiHDR — локализация (RU / EN) и управление автозапуском в реестре Windows.
+//! AmbiHDR — localization (RU / EN) and Windows registry startup management.
 
-/// Вернуть локализованную строку по ключу (zero-allocation, &'static str).
+/// Return a localized string by key (zero-allocation, &'static str).
 #[inline]
 pub fn tr(lang: &str, key: &str) -> &'static str {
     let is_ru = lang == "ru";
@@ -58,9 +58,9 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
 
         "pipe_2_black" => if is_ru { "2. Мёртвая зона чёрного:" } else { "2. Black Level / Noise Gate:" },
         "pipe_2_black_tip" => if is_ru {
-            "Мягкий порог отсечения в линейном свете (0.0% – 3.0%). Гасит серый шум сжатия видео и тёмных сцен, позволяя ленте полностью выключаться в темноте без задирания гаммы. Рекомендуемое значение: 0.5% – 1.2%"
+            "Мягкий порог отсечения в линейном свете (0.0% – 10.0%). Гасит серый шум сжатия видео и тёмных сцен, позволяя ленте полностью выключаться в темноте без задирания гаммы. Рекомендуемое значение: 0.5% – 1.2%"
         } else {
-            "Soft linear black threshold (0.0% – 3.0%). Suppresses dark video compression noise so LEDs turn off cleanly in dark scenes without cranking up gamma. Recommended: 0.5% – 1.2%"
+            "Soft linear black threshold (0.0% – 10.0%). Suppresses dark video compression noise so LEDs turn off cleanly in dark scenes without cranking up gamma. Recommended: 0.5% – 1.2%"
         },
         "pipe_2_title" => if is_ru { "Множитель яркости / HDR:" } else { "Brightness / HDR Multiplier:" },
         "pipe_2_tip" => if is_ru {
@@ -129,7 +129,72 @@ pub fn tr(lang: &str, key: &str) -> &'static str {
     }
 }
 
-// ── Автозапуск в реестре Windows (HKCU\Software\Microsoft\Windows\CurrentVersion\Run) ──
+// ── Windows Registry Startup (HKCU\Software\Microsoft\Windows\CurrentVersion\Run) ──
+
+#[cfg(windows)]
+fn is_startup_approved_disabled() -> bool {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegOpenKeyExW, RegQueryValueExW, HKEY, HKEY_CURRENT_USER, KEY_READ,
+        REG_BINARY, REG_VALUE_TYPE,
+    };
+
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"),
+            0,
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        let mut reg_type = REG_VALUE_TYPE::default();
+        let mut buf = [0u8; 12];
+        let mut size = buf.len() as u32;
+        let disabled = RegQueryValueExW(
+            hkey,
+            w!("AmbiHDR"),
+            None,
+            Some(&mut reg_type),
+            Some(buf.as_mut_ptr()),
+            Some(&mut size),
+        )
+        .is_ok()
+            && reg_type == REG_BINARY
+            && size >= 1
+            && (buf[0] & 1) == 1;
+        let _ = RegCloseKey(hkey);
+        disabled
+    }
+}
+
+#[cfg(windows)]
+fn clear_startup_approved() {
+    use windows::core::w;
+    use windows::Win32::System::Registry::{
+        RegCloseKey, RegDeleteValueW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_SET_VALUE,
+    };
+
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run"),
+            0,
+            KEY_SET_VALUE,
+            &mut hkey,
+        )
+        .is_ok()
+        {
+            let _ = RegDeleteValueW(hkey, w!("AmbiHDR"));
+            let _ = RegCloseKey(hkey);
+        }
+    }
+}
 
 #[cfg(windows)]
 pub fn is_autostart_enabled() -> bool {
@@ -154,7 +219,7 @@ pub fn is_autostart_enabled() -> bool {
         }
         let mut reg_type = REG_VALUE_TYPE::default();
         let mut size: u32 = 0;
-        let ok = RegQueryValueExW(
+        let in_run = RegQueryValueExW(
             hkey,
             w!("AmbiHDR"),
             None,
@@ -166,7 +231,7 @@ pub fn is_autostart_enabled() -> bool {
             && reg_type == REG_SZ
             && size > 2;
         let _ = RegCloseKey(hkey);
-        ok
+        in_run && !is_startup_approved_disabled()
     }
 }
 
@@ -203,7 +268,9 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
 
         let res = if enabled {
             let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-            let cmd = format!("\"{}\" --minimized", exe.display());
+            let exe_str = exe.to_string_lossy();
+            let clean_exe = exe_str.strip_prefix(r"\\?\").unwrap_or(&exe_str);
+            let cmd = format!("\"{clean_exe}\" --minimized");
             let wide: Vec<u16> = std::ffi::OsStr::new(&cmd)
                 .encode_wide()
                 .chain(std::iter::once(0))
@@ -213,10 +280,12 @@ pub fn set_autostart(enabled: bool) -> Result<(), String> {
             if err.is_err() {
                 Err(format!("RegSetValueExW: {:?}", err))
             } else {
+                clear_startup_approved();
                 Ok(())
             }
         } else {
             let _ = RegDeleteValueW(hkey, w!("AmbiHDR"));
+            clear_startup_approved();
             Ok(())
         };
 

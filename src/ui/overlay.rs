@@ -1,4 +1,4 @@
-//! AmbiHDR — полноэкранное click-through Win32 GDI-окно калибровочной сетки зон.
+//! AmbiHDR — fullscreen click-through Win32 GDI window for the zone calibration grid.
 
 use crate::ui::win32_bg::is_cursor_over_main_window;
 use crate::zones::Zone;
@@ -24,7 +24,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
 };
 
-/// Данные для отрисовки калибровочной сетки.
+/// Data for drawing the calibration grid.
 #[derive(Debug, Clone)]
 pub struct OverlaySnapshot {
     pub zones: Vec<Zone>,
@@ -33,7 +33,7 @@ pub struct OverlaySnapshot {
     pub hide_capture: bool,
 }
 
-/// Управляющий хендл оверлея из GUI-потока.
+/// Overlay control handle from the GUI thread.
 pub struct OverlayHandle {
     visible: Arc<AtomicBool>,
     state: Arc<Mutex<OverlaySnapshot>>,
@@ -187,7 +187,7 @@ unsafe extern "system" fn overlay_wnd_proc(
                 let sw = GetSystemMetrics(SM_CXSCREEN);
                 let sh = GetSystemMetrics(SM_CYSCREEN);
 
-                // Очищаем только dirty-область rcPaint вместо перерисовки всего экрана
+                // Clear only the dirty rcPaint area instead of repainting the whole screen
                 FillRect(hdc, &ps.rcPaint, ctx.gdi.black_brush);
 
                 let snap = ctx.state.lock();
@@ -370,7 +370,7 @@ fn run_overlay_window(
                 screen_resized = true;
             }
 
-            // Опрос курсора только при реальном сдвиге мыши
+            // Poll the cursor only on actual mouse movement
             let mut pt = POINT::default();
             if GetCursorPos(&mut pt).is_ok()
                 && (pt.x != last_cursor.x || pt.y != last_cursor.y)

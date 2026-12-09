@@ -19,6 +19,15 @@ use parking_lot::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
+fn set_app_user_model_id() {
+    #[cfg(windows)]
+    unsafe {
+        use windows::core::w;
+        use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
+        let _ = SetCurrentProcessExplicitAppUserModelID(w!("DanyaONELOVE.AmbiHDR.Desktop"));
+    }
+}
+
 fn enable_per_monitor_dpi() {
     #[cfg(windows)]
     unsafe {
@@ -112,6 +121,7 @@ fn calc_initial_window_size() -> ([f32; 2], [f32; 2]) {
 }
 
 fn main() -> eframe::Result<()> {
+    set_app_user_model_id();
     enable_per_monitor_dpi();
 
     let mut is_ui_child = false;

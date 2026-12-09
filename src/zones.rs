@@ -1,11 +1,11 @@
-﻿//! AmbiHDR — расчёт геометрии зон LED и цветовой пайплайн.
+﻿//! AmbiHDR — LED zone geometry calculation and color pipeline.
 
 use crate::capture::dxgi::read_hdr_channel;
 use crate::capture::{CaptureFormat, FrameInfo};
 use crate::config::{GlobalConfig, ProfileConfig};
 use std::sync::OnceLock;
 
-/// Нормализованная зона светодиода: [x1, y1, x2, y2] в диапазоне 0.0..=1.0.
+/// Normalized LED zone: [x1, y1, x2, y2] in the range 0.0..=1.0.
 pub type Zone = [f64; 4];
 
 #[derive(Debug, Clone)]
@@ -247,7 +247,7 @@ fn quantize_srgb_to_sector(r: f32, g: f32, b: f32) -> (usize, f32) {
     (sector, weight)
 }
 
-/// Быстрая классификация линейного HDR-пикселя без дорогого `.sqrt()` на каждый пиксель экрана.
+/// Fast classification of a linear HDR pixel without an expensive `.sqrt()` per screen pixel.
 #[inline(always)]
 fn quantize_hdr_lin_to_sector(r: f32, g: f32, b: f32) -> (usize, f32) {
     let mx = r.max(g).max(b);
@@ -257,7 +257,7 @@ fn quantize_hdr_lin_to_sector(r: f32, g: f32, b: f32) -> (usize, f32) {
     }
     let mn = r.min(g).min(b);
     let delta = mx - mn;
-    // В линейном свете 25% sRGB-разницы соответствует ~43% линейной разницы
+    // In linear light, 25% sRGB difference corresponds to ~43% linear difference
     let achrom_thresh = 0.0065f32.max(mx * 0.43);
     if delta < achrom_thresh || delta <= 1e-6 {
         return (1, 1.0);
@@ -462,8 +462,8 @@ pub fn process_frame(
     state.dom_hyst_active.fill(false);
 
     if need_dom {
-        // В режиме Dominant читаем пиксели напрямую только внутри прямоугольников зон,
-        // минуя конвертацию центральных 60-70% кадра.
+        // In Dominant mode we read pixels directly only inside zone rectangles,
+        // bypassing the conversion of the central 60-70% of the frame.
         state.raw_srgb.resize(n_zones, [0.0; 3]);
         state.raw_lin.resize(n_zones, [0.0; 3]);
         state.raw_srgb.fill([0.0; 3]);
@@ -697,7 +697,7 @@ pub fn process_frame(
         }
     }
 
-    // Линейный пайплайн: Мёртвая зона чёрного -> HDR multiplier -> ACES -> Saturation
+    // Linear pipeline: Black dead zone -> HDR multiplier -> ACES -> Saturation
     let black_thr = (profile.black_level as f32).clamp(0.0, 0.25);
     let black_inv = if black_thr > 1e-6 {
         1.0 / (1.0 - black_thr).max(0.1)

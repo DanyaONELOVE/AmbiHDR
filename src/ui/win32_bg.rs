@@ -1,4 +1,4 @@
-//! AmbiHDR — фоновый демон в трее, глобальные хоткеи (Ctrl+Alt+0..9), single-instance и Win32 хелперы.
+//! AmbiHDR — background tray daemon, global hotkeys (Ctrl+Alt+0..9), single-instance and Win32 helpers.
 
 use crate::config::save_config;
 use crate::ipc::spawn_ipc_server;
@@ -38,7 +38,7 @@ static MAIN_WINDOW_TITLE: Mutex<String> = Mutex::new(String::new());
 static MAIN_HWND_RAW: Mutex<isize> = Mutex::new(0);
 static INSTANCE_MUTEX: OnceLock<isize> = OnceLock::new();
 
-// UTF-16 префикс "AmbiHDR (" для сравнения без аллокаций внутри EnumWindows
+// UTF-16 prefix "AmbiHDR (" for comparison without allocations inside EnumWindows
 const TITLE_PREFIX_UTF16: [u16; 9] = [
     b'A' as u16,
     b'm' as u16,

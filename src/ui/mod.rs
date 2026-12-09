@@ -1,4 +1,4 @@
-//! AmbiHDR — главный графический интерфейс настроек (тонкий клиент --ui поверх IPC).
+//! AmbiHDR — main settings GUI (thin --ui client over IPC).
 
 pub mod i18n;
 pub mod overlay;
@@ -200,7 +200,8 @@ impl AmbiApp {
         ctx.set_style(style);
 
         ctx.tessellation_options_mut(|opts| {
-            opts.feathering = false;
+            opts.feathering = true;
+            opts.feathering_size_in_pixels = 1.0;
         });
     }
 
@@ -776,7 +777,7 @@ impl eframe::App for AmbiApp {
                                 + 10.0
                                 + col3_w;
 
-                            // ── СЕКЦИЯ 1: ПОДКЛЮЧЕНИЕ И ПОТОК ────────────────────────
+                            // ── SECTION 1: CONNECTION AND STREAM ─────────────────────
                             egui::CollapsingHeader::new(
                                 RichText::new(tr(&lang, "sec_conn")).strong().size(12.0),
                             )
@@ -1023,7 +1024,7 @@ impl eframe::App for AmbiApp {
 
                             ui.add_space(5.0);
 
-                            // ── СЕКЦИЯ 2: ГЕОМЕТРИЯ И ЛЕНТА ──────────────────────────
+                            // ── SECTION 2: GEOMETRY AND STRIP ─────────────────────────
                             egui::CollapsingHeader::new(
                                 RichText::new(tr(&lang, "sec_geom")).strong().size(12.0),
                             )
@@ -1330,10 +1331,10 @@ impl eframe::App for AmbiApp {
 
                             ui.add_space(8.0);
 
-                            // ── НИЖНЯЯ ПАНЕЛЬ: ПАЙПЛАЙН (41%) | ПРОФИЛИ (33%) | ОПЦИИ (26%) ──
+                            // ── BOTTOM PANEL: PIPELINE (41%) | PROFILES (33%) | OPTIONS (26%) ──
                             section_frame().show(ui, |ui| {
                                 ui.horizontal_top(|ui| {
-                                    // Колонка 1: Пайплайн
+                                    // Column 1: PIPELINE
                                     ui.allocate_ui_with_layout(
                                         Vec2::new(col1_w, 0.0),
                                         egui::Layout::top_down(egui::Align::Min),
@@ -1387,12 +1388,12 @@ impl eframe::App for AmbiApp {
                                                 fit_slider_width(ui, 54.0);
                                                 let mut black_pct =
                                                     ((prof.black_level * 1000.0).round() / 10.0)
-                                                        .clamp(0.0, 3.0);
+                                                        .clamp(0.0, 10.0);
                                                 if ui
                                                     .add(
                                                         egui::Slider::new(
                                                             &mut black_pct,
-                                                            0.0..=3.0,
+                                                            0.0..=10.0,
                                                         )
                                                         .step_by(0.1)
                                                         .fixed_decimals(1)
@@ -1572,7 +1573,7 @@ impl eframe::App for AmbiApp {
 
                                     ui.add_space(sec_gap);
 
-                                    // Колонка 2: Профили
+                                    // Column 2: PROFILES
                                     ui.allocate_ui_with_layout(
                                         Vec2::new(col2_w, 0.0),
                                         egui::Layout::top_down(egui::Align::Min),
@@ -1846,24 +1847,32 @@ impl eframe::App for AmbiApp {
                                             })
                                             .min_size(Vec2::new(ui.available_width(), 32.0));
 
-                                            if ui.add(save_btn).clicked() {
-                                                save_profile_now = true;
-                                                let msg = if lang == "ru" {
-                                                    format!("Сохранено в «{}»", cfg.active_profile)
-                                                } else {
-                                                    format!("Saved to «{}»", cfg.active_profile)
-                                                };
-                                                self.set_temp_status(
-                                                    msg,
-                                                    Color32::from_rgb(56, 189, 248),
-                                                );
-                                            }
+                                            ui.vertical_centered_justified(|ui| {
+                                                if ui.add(save_btn).clicked() {
+                                                    save_profile_now = true;
+                                                    let msg = if lang == "ru" {
+                                                        format!(
+                                                            "Сохранено в «{}»",
+                                                            cfg.active_profile
+                                                        )
+                                                    } else {
+                                                        format!(
+                                                            "Saved to «{}»",
+                                                            cfg.active_profile
+                                                        )
+                                                    };
+                                                    self.set_temp_status(
+                                                        msg,
+                                                        Color32::from_rgb(56, 189, 248),
+                                                    );
+                                                }
+                                            });
                                         },
                                     );
 
                                     ui.add_space(sec_gap);
 
-                                    // Колонка 3: Параметры профиля и Система
+                                    // Column 3: Profile Settings and System
                                     ui.allocate_ui_with_layout(
                                         Vec2::new(col3_w, 0.0),
                                         egui::Layout::top_down(egui::Align::Min),

@@ -1,16 +1,16 @@
-﻿//! AmbiHDR — захват экрана через DXGI + D3D11.
+﻿//! AmbiHDR — screen capture via DXGI + D3D11.
 
 pub mod detect_letterbox;
 pub mod dxgi;
 
 use std::time::Instant;
 
-/// Конфигурация для захвата экрана.
+/// Configuration for screen capture.
 #[derive(Debug, Clone, Copy)]
 pub struct CaptureConfig {
-    /// Индекс адаптера GPU (0 = основной).
+    /// GPU adapter index (0 = primary).
     pub adapter_index: u32,
-    /// Целевой FPS.
+    /// Target FPS.
     pub fps: u32,
 }
 
@@ -23,18 +23,18 @@ impl Default for CaptureConfig {
     }
 }
 
-/// Результат захвата одного кадра (без `Clone`, чтобы исключить случайное копирование буфера пикселей).
+/// Result of capturing a single frame (without `Clone`, to prevent accidental copying of the pixel buffer).
 #[derive(Debug)]
 pub struct FrameInfo {
-    /// Данные пикселей (BGRA8 или RGBA16F).
+    /// Pixel data (BGRA8 or RGBA16F).
     pub data: Vec<u8>,
-    /// Ширина в пикселях.
+    /// Width in pixels.
     pub width: u32,
-    /// Высота в пикселях.
+    /// Height in pixels.
     pub height: u32,
-    /// Шаг строки в байтах (stride / pitch).
+    /// Row stride in bytes (stride / pitch).
     pub stride: u32,
-    /// Метка времени захвата (для FPS-трекинга).
+    /// Capture timestamp (for FPS tracking).
     pub timestamp: Instant,
 }
 
@@ -51,7 +51,7 @@ impl FrameInfo {
     }
 }
 
-/// Статус формата захвата.
+/// Capture format status.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CaptureFormat {
     /// HDR scRGB — 16-bit float linear (R16G16B16A16_FLOAT).
@@ -60,9 +60,9 @@ pub enum CaptureFormat {
     SdrU8,
 }
 
-/// Основной интерфейс захвата.
+/// Main capture interface.
 pub trait CaptureBackend {
-    /// Захватить кадр в уже выделенный буфер `out` (zero-allocation на горячем пути).
+    /// Grab a frame into the already allocated buffer `out` (zero-allocation on the hot path).
     fn grab_into(&mut self, out: &mut FrameInfo) -> Result<bool, CaptureError> {
         match self.grab()? {
             Some(frame) => {
@@ -73,21 +73,21 @@ pub trait CaptureBackend {
         }
     }
 
-    /// Попробовать захватить кадр. Возвращает `Ok(Some(frame))` при успехе,
-    /// `Ok(None)` при тайм-ауте, `Err(...)` при ошибке доступа.
+    /// Try to grab a frame. Returns `Ok(Some(frame))` on success,
+    /// `Ok(None)` on timeout, `Err(...)` on access error.
     fn grab(&mut self) -> Result<Option<FrameInfo>, CaptureError>;
 
-    /// Перезапустить захват (после access lost или изменения формата).
+    /// Restart capture (after access lost or format change).
     fn restart(&mut self);
 
-    /// Получить текущий формат захвата.
+    /// Get the current capture format.
     fn format(&self) -> CaptureFormat;
 
-    /// Проверить, что бэкенд активен.
+    /// Check that the backend is active.
     fn is_active(&self) -> bool;
 }
 
-/// Ошибки захвата.
+/// Capture errors.
 #[derive(Debug, Clone)]
 pub enum CaptureError {
     NoDevice,

@@ -1,4 +1,4 @@
-﻿//! AmbiHDR — фоновый рабочий поток (DXGI захват -> Letterbox -> ColorPipeline -> Serial AdW/Ada).
+﻿//! AmbiHDR — background worker thread (DXGI capture -> Letterbox -> ColorPipeline -> Serial AdW/Ada).
 
 use crate::capture::detect_letterbox::detect_letterbox_frame;
 use crate::capture::dxgi::DxgiCapture;
@@ -173,7 +173,7 @@ fn fade_out_port(
         }
     }
 
-    // Контрольный полностью чёрный пакет перед закрытием порта
+    // Final fully black packet before closing the port
     packet.clear();
     packet.resize(6 + expected_len, 0);
     packet[..6].copy_from_slice(header);

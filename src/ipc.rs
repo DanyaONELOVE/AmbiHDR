@@ -1,4 +1,4 @@
-//! AmbiHDR — IPC-мост между фоновым демоном (владельцем COM-порта и config.json) и окном --ui.
+//! AmbiHDR — IPC bridge between the background daemon (owner of the COM port and config.json) and the --ui window.
 
 use crate::config::{save_config, AppConfig};
 use crate::serial::worker::{SharedState, WorkerStatus};
@@ -105,7 +105,7 @@ fn port_file_path() -> PathBuf {
     std::env::temp_dir().join("ambihdr_ipc.port")
 }
 
-/// Запускает IPC-сервер внутри фонового демона.
+/// Starts the IPC server inside the background daemon.
 pub fn spawn_ipc_server(
     shared: Arc<Mutex<SharedState>>,
     stop_flag: Arc<AtomicBool>,
@@ -132,7 +132,7 @@ pub fn spawn_ipc_server(
                     std::thread::spawn(move || handle_client(stream, &sh, &ping, &*cb));
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
-                    // Если UI перестал опрашивать сервер больше 1.5с — выключаем генерацию превью
+                    // If the UI has stopped polling the server for more than 1.5s — turn off preview generation
                     if last_ui_ping.lock().elapsed() > Duration::from_millis(1500) {
                         let mut st = shared.lock();
                         if st.ui_visible {
@@ -242,7 +242,7 @@ fn handle_client(
     }
 }
 
-/// Клиент для окна --ui.
+/// Client for the --ui window.
 pub struct IpcClient {
     stream: Option<TcpStream>,
 }

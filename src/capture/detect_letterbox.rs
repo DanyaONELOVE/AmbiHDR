@@ -1,4 +1,4 @@
-﻿//! AmbiHDR — устойчивый автодетект чёрных полос (letterbox 21:9 / 2.39:1) с игнорированием субтитров.
+﻿//! AmbiHDR — robust auto-detection of black bars (letterbox 21:9 / 2.39:1) with subtitle ignoring.
 
 use crate::capture::dxgi::read_hdr_channel;
 use crate::capture::{CaptureFormat, FrameInfo};
@@ -63,8 +63,8 @@ fn detect_letterbox_impl(
 
     let lut = lin_to_srgb_lut();
 
-    // Проверка центра экрана: если кадр почти полностью чёрный (fade-to-black / заставка),
-    // возвращаем None, чтобы сохранить прошлые crop_bounds.
+    // Check the screen center: if the frame is almost fully black (fade-to-black / screensaver),
+    // return None to keep the previous crop_bounds.
     let cy_start = h / 3;
     let cy_end = (h * 2) / 3;
     let cx_start = w / 3;
@@ -106,8 +106,8 @@ fn detect_letterbox_impl(
     let bar_thresh: u64 = if center_avg < 12 { 7 } else { 10 };
     let max_bar_h = (h * 26) / 100;
 
-    // Сканируем левую (6%..26%) и правую (74%..94%) части строки, пропуская центр (26%..74%),
-    // чтобы субтитры по центру нижней полосы не сбивали детект.
+    // Scan the left (6%..26%) and right (74%..94%) parts of the row, skipping the center (26%..74%),
+    // so that subtitles in the middle of the bottom bar don't confuse detection.
     let left_x0 = w / 16;
     let left_x1 = (w * 26) / 100;
     let right_x0 = (w * 74) / 100;
@@ -115,7 +115,7 @@ fn detect_letterbox_impl(
     let step_l = ((left_x1 - left_x0) / 64).max(1);
     let step_r = ((right_x1 - right_x0) / 64).max(1);
 
-    // Возвращает 95-й перцентиль max(R, G, B) по левой и правой частям строки.
+    // Returns the 95th percentile of max(R, G, B) over the left and right parts of the row.
     let row_sides_p95 = |row_y: usize| -> u64 {
         let row_off = row_y * stride;
         let mut samples = [0u64; 140];
@@ -149,8 +149,8 @@ fn detect_letterbox_impl(
         samples[idx95]
     };
 
-    // Верхняя граница: если первая строка над порогом ещё переходная (размытый стык 8x8 в MIP_LEVEL=3),
-    // сдвигаемся на 1 строку вглубь кадра, чтобы не захватывать чёрную кромку сверху.
+    // Top boundary: if the first row above the threshold is still transitional (blurred 8x8 seam at MIP_LEVEL=3),
+    // shift 1 row deeper into the frame to avoid capturing the black edge from the top.
     let mut top_y = 0usize;
     for row_y in 1..max_bar_h {
         let p95 = row_sides_p95(row_y);
@@ -169,7 +169,7 @@ fn detect_letterbox_impl(
         }
     }
 
-    // Нижняя граница: первая строка снизу, где 95-й перцентиль превысил порог.
+    // Bottom boundary: first row from the bottom where the 95th percentile exceeded the threshold.
     let mut bot_y = h;
     for row_y in ((h - max_bar_h)..(h.saturating_sub(1))).rev() {
         let p95 = row_sides_p95(row_y);
@@ -202,8 +202,8 @@ fn detect_letterbox_impl(
     Some(LetterboxResult { y0, y1, cropped })
 }
 
-/// Основная функция для рабочего потока: работает по SDR и HDR кадрам напрямую.
-/// Возвращает `None`, если центр экрана тёмный (текущие `crop_bounds` нужно сохранить).
+/// Main function for the worker thread: works directly on SDR and HDR frames.
+/// Returns `None` if the screen center is dark (the current `crop_bounds` should be kept).
 pub fn detect_letterbox_frame(frame: &FrameInfo, format: CaptureFormat) -> Option<LetterboxResult> {
     detect_letterbox_impl(
         &frame.data,
@@ -214,7 +214,7 @@ pub fn detect_letterbox_frame(frame: &FrameInfo, format: CaptureFormat) -> Optio
     )
 }
 
-/// Определяет верхнюю и нижнюю границы полезного изображения в плотном буфере BGRA8 (`width x height`).
+/// Determines the top and bottom boundaries of the useful image in a dense BGRA8 buffer (`width x height`).
 pub fn detect_letterbox(bgra: &[u8], width: u32, height: u32) -> LetterboxResult {
     detect_letterbox_impl(
         bgra,
