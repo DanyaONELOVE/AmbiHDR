@@ -31,11 +31,17 @@ A lightweight, native Rust Windows ambient lighting utility for addressable LED 
 * **Right-click tray icon** — quick profile switcher or exit (smoothly fades out LEDs to black before closing).
 
 ## 🔌 Microcontroller Firmware (Arduino / ESP32)
-The included sketch (`firmware/firmware.ino`) works out of the box with both 3-channel RGB and 4-channel RGBW strips:
+The firmware sketches are included separately in this repository (they are **not** bundled inside the compiled `.exe`). Choose the sketch that matches your board:
 
-1. Install the **Adafruit NeoPixel** library via Arduino IDE Library Manager (`Sketch -> Include Library -> Manage Libraries...`).
-2. Open `firmware/firmware.ino` and set your `NUM_LEDS` and `PIN_DATA` (on 8-bit Arduino Nano/Uno, keep `NUM_LEDS` under ~200 due to 2 KB SRAM limits; ESP32 supports 1000+ LEDs).
-3. Flash the sketch to your board — it switches between **3-channel RGB (`Ada`)** and **4-channel RGBW (`AdW`)** automatically.
+| Sketch | Supported Boards | Required Library | Notes |
+| :--- | :--- | :--- | :--- |
+| **[`ambihdr_universal.ino`](firmware/ambihdr_universal/ambihdr_universal.ino)** | Arduino (Nano, Uno, Pro Micro), ESP8266, ESP32, RP2040 | **Adafruit NeoPixel** | Universal plug-and-play sketch; switches between **3-channel RGB (`Ada`)** and **4-channel RGBW (`AdW`)** on the fly without reflashing. |
+| **[`ambihdr_esp32_rmt.ino`](firmware/ambihdr_esp32_rmt/ambihdr_esp32_rmt.ino)** | **ESP32 only** | **NeoPixelBus** | Recommended for ESP32 and high-density strips (150+ LEDs) at `500000` baud; uses hardware RMT (no UART stalls), disables the board's Wi-Fi/BT radios, and adds smooth fade-out on idle. |
+
+1. Install the required library (**Adafruit NeoPixel** or **NeoPixelBus**) via Arduino IDE Library Manager (`Sketch -> Include Library -> Manage Libraries...`).
+2. Open the chosen `.ino` sketch and set your LED count and data pin (`NUM_LEDS` / `PIN_DATA` in the universal sketch, or `PixelCount` / `PixelPin` in the ESP32 RMT sketch). On 8-bit Arduino Nano/Uno, keep the LED count under ~200 due to 2 KB SRAM limits; ESP32 supports 1000+ LEDs.
+3. *(ESP32 RMT sketch only)* Set `USE_RGBW_STRIP` to `true` for 4-channel RGBW strips (e.g., SK6812 RGBW) or `false` for standard 3-channel RGB strips (e.g., WS2812B, WS2815).
+4. Flash the sketch to your board.
 
 ## 🛠️ Building from Source
 Requires Windows 10/11 and the [Rust toolchain](https://rustup.rs/) (MSVC target):
