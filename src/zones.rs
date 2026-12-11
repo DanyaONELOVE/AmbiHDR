@@ -286,6 +286,7 @@ pub struct ColorPipelineState {
     pub target_wire: Vec<f32>,
     pub dom_prev_rgb: Vec<[f32; 3]>,
     pub dom_prev_lin: Vec<[f32; 3]>,
+    pub dom_prev_sector: Vec<usize>,
     pub dom_init: bool,
     gamma_exp_cached: f32,
     gamma_lut: Box<[f32; 4096]>,
@@ -314,6 +315,7 @@ impl ColorPipelineState {
             target_wire: Vec::new(),
             dom_prev_rgb: Vec::new(),
             dom_prev_lin: Vec::new(),
+            dom_prev_sector: Vec::new(),
             dom_init: false,
             gamma_exp_cached: -1.0,
             gamma_lut: Box::new([0.0; 4096]),
@@ -334,6 +336,7 @@ impl ColorPipelineState {
         self.target_wire.clear();
         self.dom_prev_rgb.clear();
         self.dom_prev_lin.clear();
+        self.dom_prev_sector.clear();
         self.dom_init = false;
     }
 
@@ -468,6 +471,9 @@ pub fn process_frame(
         state.raw_lin.resize(n_zones, [0.0; 3]);
         state.raw_srgb.fill([0.0; 3]);
         state.raw_lin.fill([0.0; 3]);
+        if state.dom_prev_sector.len() != n_zones {
+            state.dom_prev_sector.resize(n_zones, usize::MAX);
+        }
 
         for (z_idx, z) in zones.iter().enumerate() {
             let x1 = ((z[0] * (sw as f64)) as usize).min(sw.saturating_sub(1));
@@ -540,6 +546,15 @@ pub fn process_frame(
                 }
             }
 
+            let prev_sec = state.dom_prev_sector[z_idx];
+            if prev_sec < 14 && prev_sec != win {
+                let prev_sc = scores[prev_sec];
+                if prev_sc > 0.0 && best_score < prev_sc * 1.15 {
+                    win = prev_sec;
+                }
+            }
+            state.dom_prev_sector[z_idx] = win;
+
             if counts[win] > 0 {
                 let inv = 1.0 / (counts[win] as f32);
                 let lin_avg = [
@@ -608,6 +623,7 @@ pub fn process_frame(
         }
     } else {
         state.dom_init = false;
+        state.dom_prev_sector.clear();
         let small_len = sh * sw;
         state.small_lin.resize(small_len, [0.0; 3]);
 
@@ -759,18 +775,12 @@ pub fn process_frame(
     } else {
         1.0 - smooth.powf(dt * 60.0)
     };
-    let boosted_alpha = if smooth <= 1e-4 {
-        1.0
-    } else {
-        1.0 - (smooth * 0.45).powf(dt * 60.0)
-    };
 
     let led_gamma_exp = (profile.gamma as f32) / 2.2;
     state.ensure_gamma_lut(led_gamma_exp);
 
     let gamma_lut = &state.gamma_lut;
     let zone_lin = &state.zone_lin;
-    let dom_hyst_active = &state.dom_hyst_active;
     let prev_preview = &mut state.prev_preview;
     let target_preview = &mut state.target_preview;
     let prev_wire = &mut state.prev_wire;
@@ -807,11 +817,7 @@ pub fn process_frame(
     let mut wire_bytes = vec![0u8; wire_len];
 
     for i in 0..n_zones {
-        let alpha = if need_dom && dom_hyst_active[i] {
-            boosted_alpha
-        } else {
-            base_alpha
-        };
+        let alpha = base_alpha;
         let inv_alpha = 1.0 - alpha;
 
         let rgb_gam = [
