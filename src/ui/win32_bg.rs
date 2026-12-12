@@ -17,7 +17,7 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    AttachThreadInput, CreateEventW, CreateMutexW, GetCurrentProcess, GetCurrentThreadId,
+    CreateEventW, CreateMutexW, GetCurrentProcess,
     SetEvent, SetProcessWorkingSetSize, WaitForSingleObject, INFINITE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
@@ -244,24 +244,10 @@ unsafe extern "system" fn msg_wnd_proc(
 }
 
 unsafe fn bring_hwnd_to_front_over_game(hwnd: HWND, topmost: bool) {
-    let fg = GetForegroundWindow();
-    let cur_tid = GetCurrentThreadId();
-    let fg_tid = if !fg.0.is_null() {
-        GetWindowThreadProcessId(fg, None)
-    } else {
-        0
-    };
     let mut target_pid = 0u32;
-    let target_tid = GetWindowThreadProcessId(hwnd, Some(&mut target_pid));
+    let _ = GetWindowThreadProcessId(hwnd, Some(&mut target_pid));
     if target_pid != 0 {
         let _ = AllowSetForegroundWindow(target_pid);
-    }
-
-    if fg_tid != 0 && fg_tid != cur_tid {
-        let _ = AttachThreadInput(cur_tid, fg_tid, true);
-    }
-    if target_tid != 0 && target_tid != cur_tid {
-        let _ = AttachThreadInput(cur_tid, target_tid, true);
     }
 
     if IsIconic(hwnd).as_bool() {
@@ -286,13 +272,6 @@ unsafe fn bring_hwnd_to_front_over_game(hwnd: HWND, topmost: bool) {
     );
     let _ = BringWindowToTop(hwnd);
     let _ = SetForegroundWindow(hwnd);
-
-    if target_tid != 0 && target_tid != cur_tid {
-        let _ = AttachThreadInput(cur_tid, target_tid, false);
-    }
-    if fg_tid != 0 && fg_tid != cur_tid {
-        let _ = AttachThreadInput(cur_tid, fg_tid, false);
-    }
 }
 
 fn open_or_focus_ui_window(
