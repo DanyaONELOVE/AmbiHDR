@@ -92,6 +92,7 @@ enum IpcRequest {
     PreviewConfig(AppConfig),
     SaveConfig(AppConfig),
     SwitchProfile(String),
+	ShowUi,
     UiClosed,
 }
 
@@ -227,6 +228,11 @@ fn handle_client(
                 on_config_updated();
                 IpcResponse::Ack
             }
+            IpcRequest::ShowUi => {
+                shared.lock().ui_visible = true;
+                on_config_updated();
+                IpcResponse::Ack
+            }
             IpcRequest::UiClosed => {
                 shared.lock().ui_visible = false;
                 IpcResponse::Ack
@@ -319,6 +325,10 @@ impl IpcClient {
 
     pub fn save_config(&mut self, cfg: &AppConfig) {
         let _ = self.send_req(&IpcRequest::SaveConfig(cfg.clone()));
+    }
+
+    pub fn show_ui(&mut self) -> bool {
+        matches!(self.send_req(&IpcRequest::ShowUi), Some(IpcResponse::Ack))
     }
 
     pub fn notify_closed(&mut self) {
