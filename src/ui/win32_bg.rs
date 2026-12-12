@@ -17,8 +17,8 @@ use windows::Win32::Foundation::{
 };
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Threading::{
-    AttachThreadInput, CreateEventW, CreateMutexW, GetCurrentThreadId, SetEvent,
-    WaitForSingleObject, INFINITE,
+    AttachThreadInput, CreateEventW, CreateMutexW, GetCurrentProcess, GetCurrentThreadId,
+    SetEvent, SetProcessWorkingSetSize, WaitForSingleObject, INFINITE,
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::{
     RegisterHotKey, UnregisterHotKey, MOD_ALT, MOD_CONTROL, MOD_NOREPEAT,
@@ -29,7 +29,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, MsgWaitForMultipleObjects,
     PeekMessageW, PostMessageW, RegisterClassW, SetForegroundWindow, SetWindowDisplayAffinity,
     SetWindowPos, ShowWindow, TranslateMessage, CW_USEDEFAULT, HWND_MESSAGE, HWND_NOTOPMOST,
-    HWND_TOPMOST, MSG, PM_REMOVE, QS_ALLINPUT, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW, SW_HIDE,
+    HWND_TOPMOST, MSG, PM_REMOVE, QS_ALLINPUT, SWP_NOMOVE, SWP_NOSIZE, SWP_SHOWWINDOW,
     SW_RESTORE, SW_SHOW, WINDOW_DISPLAY_AFFINITY, WINDOW_EX_STYLE, WM_CLOSE, WM_HOTKEY, WNDCLASSW,
     WS_OVERLAPPEDWINDOW,
 };
@@ -146,17 +146,19 @@ pub fn is_cursor_over_main_window(x: i32, y: i32) -> bool {
 
 pub fn acquire_single_instance() -> bool {
     unsafe {
-        let mutex = CreateMutexW(None, false, w!("Global\\AmbiHDR_SingleInstance_Mutex_v1"));
+        let mutex = CreateMutexW(None, false, w!("Local\\AmbiHDR_SingleInstance_Mutex_v1"));
         let already = GetLastError() == ERROR_ALREADY_EXISTS;
         if already {
             if let Ok(h) = mutex {
                 let _ = CloseHandle(h);
             }
-            if let Ok(ev) =
-                CreateEventW(None, false, false, w!("Global\\AmbiHDR_Wakeup_Event_v1"))
-            {
-                let _ = SetEvent(ev);
-                let _ = CloseHandle(ev);
+            let mut ipc = crate::ipc::IpcClient::connect();
+            let _ = ipc.show_ui();
+
+            if let Ok(msg_hwnd) = FindWindowW(w!("AmbiHDR_MsgWindowClass"), w!("AmbiHDR_MsgOnly")) {
+                if !msg_hwnd.0.is_null() {
+                    let _ = PostMessageW(msg_hwnd, 0x8001, WPARAM(0), LPARAM(0));
+                }
             }
             return false;
         }
@@ -299,9 +301,15 @@ fn open_or_focus_ui_window(
     toggle_hide: bool,
     over_game: bool,
 ) {
+    let mut child_alive = false;
     if let Some(ref mut child) = ui_child {
-        if let Ok(Some(_)) = child.try_wait() {
-            *ui_child = None;
+        match child.try_wait() {
+            Ok(Some(_)) | Err(_) => {
+                *ui_child = None;
+            }
+            Ok(None) => {
+                child_alive = true;
+            }
         }
     }
 
@@ -310,21 +318,21 @@ fn open_or_focus_ui_window(
             let visible = IsWindowVisible(hwnd).as_bool() && !IsIconic(hwnd).as_bool();
             let is_fg = GetForegroundWindow() == hwnd;
             if toggle_hide && visible && is_fg {
-                let _ = SetWindowPos(
-                    hwnd,
-                    HWND_NOTOPMOST,
-                    0,
-                    0,
-                    0,
-                    0,
-                    SWP_NOMOVE | SWP_NOSIZE,
-                );
-                let _ = ShowWindow(hwnd, SW_HIDE);
+                shared.lock().ui_visible = false;
+                let _ = PostMessageW(hwnd, WM_CLOSE, WPARAM(0), LPARAM(0));
+                *MAIN_HWND_RAW.lock() = 0;
+                *ui_child = None;
+                let _ = SetProcessWorkingSetSize(GetCurrentProcess(), usize::MAX, usize::MAX);
             } else {
                 shared.lock().ui_visible = true;
                 bring_hwnd_to_front_over_game(hwnd, over_game);
             }
         }
+        return;
+    }
+
+    if child_alive {
+        shared.lock().ui_visible = true;
         return;
     }
 
@@ -353,7 +361,11 @@ fn open_or_focus_ui_window(
     }
 }
 
-pub fn run_headless_daemon(shared: Arc<Mutex<SharedState>>, stop_flag: Arc<AtomicBool>) {
+pub fn run_headless_daemon(
+    shared: Arc<Mutex<SharedState>>,
+    stop_flag: Arc<AtomicBool>,
+    open_ui_on_start: bool,
+) {
     unsafe {
         let hinstance = GetModuleHandleW(None).unwrap_or_default();
         let class_name = w!("AmbiHDR_MsgWindowClass");
@@ -441,10 +453,8 @@ pub fn run_headless_daemon(shared: Arc<Mutex<SharedState>>, stop_flag: Arc<Atomi
 
         update_hotkeys(hwnd, init_hotkeys, &mut hotkeys_active);
 
-        let wakeup_ev =
-            CreateEventW(None, false, false, w!("Global\\AmbiHDR_Wakeup_Event_v1")).ok();
         let ipc_sync_ev =
-            CreateEventW(None, false, false, w!("Global\\AmbiHDR_IpcSync_Event_v1")).ok();
+            CreateEventW(None, false, false, w!("Local\\AmbiHDR_IpcSync_Event_v1")).ok();
 
         let ipc_sync_raw = ipc_sync_ev.map(|h| h.0 as isize).unwrap_or(0);
         spawn_ipc_server(
@@ -457,15 +467,15 @@ pub fn run_headless_daemon(shared: Arc<Mutex<SharedState>>, stop_flag: Arc<Atomi
             }),
         );
 
-        let wait_handles: Vec<HANDLE> = [wakeup_ev, ipc_sync_ev]
-            .into_iter()
-            .flatten()
-            .collect();
+        let wait_handles: Vec<HANDLE> = ipc_sync_ev.into_iter().collect();
 
         let menu_rx = MenuEvent::receiver();
         let tray_ev_rx = TrayIconEvent::receiver();
         let mut msg = MSG::default();
         let mut ui_child: Option<std::process::Child> = None;
+        if open_ui_on_start {
+            open_or_focus_ui_window(&shared, &mut ui_child, false, false);
+        }
         let mut last_tray_sig = (init_lang, init_profiles, init_active);
 
         let sync_daemon_ui_state = |tray_ref: &Option<TrayIcon>,
@@ -511,7 +521,9 @@ pub fn run_headless_daemon(shared: Arc<Mutex<SharedState>>, stop_flag: Arc<Atomi
 
         while !stop_flag.load(Ordering::Relaxed) {
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
-                if msg.message == WM_HOTKEY {
+                if msg.message == 0x8001 {
+                    open_or_focus_ui_window(&shared, &mut ui_child, false, false);
+                } else if msg.message == WM_HOTKEY {
                     let hk_id = msg.wParam.0 as i32;
                     if hk_id == 10 || hk_id == 11 {
                         open_or_focus_ui_window(&shared, &mut ui_child, true, true);
@@ -569,15 +581,12 @@ pub fn run_headless_daemon(shared: Arc<Mutex<SharedState>>, stop_flag: Arc<Atomi
                 }
             }
 
-            if let Some(ev) = wakeup_ev {
-                if WaitForSingleObject(ev, 0).0 == 0 {
-                    open_or_focus_ui_window(&shared, &mut ui_child, false, false);
-                }
-            }
-
             if let Some(ev) = ipc_sync_ev {
                 if WaitForSingleObject(ev, 0).0 == 0 {
                     sync_daemon_ui_state(&tray, &mut last_tray_sig, &mut hotkeys_active);
+                    if shared.lock().ui_visible && find_main_hwnd().is_none() {
+                        open_or_focus_ui_window(&shared, &mut ui_child, false, false);
+                    }
                 }
             }
 
@@ -585,7 +594,7 @@ pub fn run_headless_daemon(shared: Arc<Mutex<SharedState>>, stop_flag: Arc<Atomi
         }
 
         update_hotkeys(hwnd, false, &mut hotkeys_active);
-        for ev in [wakeup_ev, ipc_sync_ev].into_iter().flatten() {
+        if let Some(ev) = ipc_sync_ev {
             let _ = CloseHandle(ev);
         }
         std::mem::forget(tray);

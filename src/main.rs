@@ -19,12 +19,102 @@ use parking_lot::Mutex;
 use std::sync::atomic::AtomicBool;
 use std::sync::Arc;
 
-fn set_app_user_model_id() {
+const APP_USER_MODEL_ID_UI: &str = "DanyaONELOVE.AmbiHDR.Desktop";
+
+fn set_app_user_model_id(is_ui: bool) {
     #[cfg(windows)]
     unsafe {
         use windows::core::w;
         use windows::Win32::UI::Shell::SetCurrentProcessExplicitAppUserModelID;
-        let _ = SetCurrentProcessExplicitAppUserModelID(w!("DanyaONELOVE.AmbiHDR.Desktop"));
+        let id = if is_ui {
+            w!("DanyaONELOVE.AmbiHDR.Desktop")
+        } else {
+            w!("DanyaONELOVE.AmbiHDR.Background")
+        };
+        let _ = SetCurrentProcessExplicitAppUserModelID(id);
+    }
+}
+
+fn ensure_start_menu_shortcut() {
+    #[cfg(windows)]
+    unsafe {
+        use std::os::windows::ffi::OsStrExt;
+        use std::path::PathBuf;
+        use windows::core::{Interface, PCWSTR, PROPVARIANT};
+        use windows::Win32::System::Com::{
+            CoCreateInstance, CoInitializeEx, CoUninitialize, IPersistFile,
+            CLSCTX_INPROC_SERVER, COINIT_APARTMENTTHREADED,
+        };
+        use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, PROPERTYKEY};
+        use windows::Win32::UI::Shell::{IShellLinkW, ShellLink};
+
+        let Ok(appdata) = std::env::var("APPDATA") else {
+            return;
+        };
+        let Ok(exe_path) = std::env::current_exe() else {
+            return;
+        };
+
+        let programs_dir = PathBuf::from(appdata)
+            .join("Microsoft")
+            .join("Windows")
+            .join("Start Menu")
+            .join("Programs");
+        let _ = std::fs::create_dir_all(&programs_dir);
+        let lnk_path = programs_dir.join("AmbiHDR.lnk");
+
+        let hr = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        if hr.is_err() {
+            return;
+        }
+
+        let result: windows::core::Result<()> = (|| {
+            let shell_link: IShellLinkW = CoCreateInstance(&ShellLink, None, CLSCTX_INPROC_SERVER)?;
+
+            let to_wide = |s: &std::ffi::OsStr| -> Vec<u16> {
+                s.encode_wide().chain(std::iter::once(0)).collect()
+            };
+
+            let exe_w = to_wide(exe_path.as_os_str());
+            shell_link.SetPath(PCWSTR(exe_w.as_ptr()))?;
+
+            if let Some(parent) = exe_path.parent() {
+                let dir_w = to_wide(parent.as_os_str());
+                shell_link.SetWorkingDirectory(PCWSTR(dir_w.as_ptr()))?;
+            }
+
+            let desc_w: Vec<u16> = "AmbiHDR — Native Windows HDR Ambilight"
+                .encode_utf16()
+                .chain(std::iter::once(0))
+                .collect();
+            shell_link.SetDescription(PCWSTR(desc_w.as_ptr()))?;
+            shell_link.SetIconLocation(PCWSTR(exe_w.as_ptr()), 0)?;
+
+            // PKEY_AppUserModel_ID = {9F4C2855-9F79-4B39-A8D0-E1D42DE1D5F3}, pid = 5
+            let prop_store: IPropertyStore = shell_link.cast()?;
+            let key = PROPERTYKEY {
+                fmtid: windows::core::GUID::from_values(
+                    0x9F4C2855,
+                    0x9F79,
+                    0x4B39,
+                    [0xA8, 0xD0, 0xE1, 0xD4, 0x2D, 0xE1, 0xD5, 0xF3],
+                ),
+                pid: 5,
+            };
+
+            let pv = PROPVARIANT::from(APP_USER_MODEL_ID_UI);
+            prop_store.SetValue(&key, &pv)?;
+            prop_store.Commit()?;
+
+            let persist_file: IPersistFile = shell_link.cast()?;
+            let lnk_w = to_wide(lnk_path.as_os_str());
+            persist_file.Save(PCWSTR(lnk_w.as_ptr()), true)?;
+
+            Ok(())
+        })();
+
+        let _ = result;
+        CoUninitialize();
     }
 }
 
@@ -121,7 +211,6 @@ fn calc_initial_window_size() -> ([f32; 2], [f32; 2]) {
 }
 
 fn main() -> eframe::Result<()> {
-    set_app_user_model_id();
     enable_per_monitor_dpi();
 
     let mut is_ui_child = false;
@@ -134,10 +223,13 @@ fn main() -> eframe::Result<()> {
         }
     }
 
+    set_app_user_model_id(is_ui_child);
+
     if !is_ui_child {
         if !acquire_single_instance() {
             return Ok(());
         }
+		ensure_start_menu_shortcut();
 
         let cfg = load_config();
         let shared = Arc::new(Mutex::new(SharedState::new(cfg)));
@@ -146,15 +238,9 @@ fn main() -> eframe::Result<()> {
         let stop_flag = Arc::new(AtomicBool::new(false));
         let worker_handle = spawn_worker(shared.clone(), stop_flag.clone());
 
-        if !start_minimized {
-            if let Ok(exe) = std::env::current_exe() {
-                let _ = std::process::Command::new(exe).arg("--ui").spawn();
-            }
-        }
-
         schedule_working_set_trim(2500);
 
-        run_headless_daemon(shared, stop_flag);
+        run_headless_daemon(shared, stop_flag, !start_minimized);
 
         if let Err(e) = worker_handle.join() {
             eprintln!("Worker join error: {e:?}");
